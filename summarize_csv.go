@@ -36,7 +36,7 @@ Options:
 											Default: 10
 	--startDate <date>  Inclusive start date filter, format YYYY/MM/DD.
 	--endDate <date>    Inclusive end date filter, format YYYY/MM/DD.
-	--graph             Generate a PDF chart of monthly spending (outgoing only).
+	--graph-spending    Generate a PDF chart of monthly spending (outgoing only).
 											Output file: monthly_spending_chart.pdf
 	--render <bool>     Render markdown in terminal when possible.
 											Default: true
@@ -46,7 +46,7 @@ Examples:
 	go run summarize_csv.go
 	go run summarize_csv.go --file statements --top 15
 	go run summarize_csv.go --file statements --startDate 2025/10/01 --endDate 2025/12/31
-	go run summarize_csv.go --graph
+	go run summarize_csv.go --graph-spending
 	go run summarize_csv.go --render=false
 
 Dependencies:
@@ -773,7 +773,7 @@ func main() {
 	flag.IntVar(&top, "top", 10, "How many top categories/counterparties to show")
 	flag.StringVar(&startDateRaw, "startDate", "", "Inclusive start date filter (YYYY/MM/DD)")
 	flag.StringVar(&endDateRaw, "endDate", "", "Inclusive end date filter (YYYY/MM/DD)")
-	flag.BoolVar(&graph, "graph", false, "Generate a month-by-month spending PDF chart")
+	flag.BoolVar(&graph, "graph-spending", false, "Generate a month-by-month spending PDF chart")
 	flag.BoolVar(&render, "render", true, "Render markdown for terminal display (set --render=false for raw markdown)")
 	flag.Parse()
 
