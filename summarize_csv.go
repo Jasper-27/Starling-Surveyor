@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jung-kurt/gofpdf"
 )
 
 const usageText = `Summarize Starling-style CSV statements as markdown tables.
@@ -34,6 +36,8 @@ Options:
 											Default: 10
 	--startDate <date>  Inclusive start date filter, format YYYY/MM/DD.
 	--endDate <date>    Inclusive end date filter, format YYYY/MM/DD.
+	--graph             Generate a PDF chart of monthly spending (outgoing only).
+											Output file: monthly_spending_chart.pdf
 	--render <bool>     Render markdown in terminal when possible.
 											Default: true
 	--help              Show this help text.
@@ -42,6 +46,7 @@ Examples:
 	go run summarize_csv.go
 	go run summarize_csv.go --file statements --top 15
 	go run summarize_csv.go --file statements --startDate 2025/10/01 --endDate 2025/12/31
+	go run summarize_csv.go --graph
 	go run summarize_csv.go --render=false
 
 Dependencies:
@@ -65,6 +70,7 @@ type Transaction struct {
 
 const csvDateLayout = "02/01/2006"
 const filterDateLayout = "2006/01/02"
+const spendingChartFilename = "monthly_spending_chart.pdf"
 
 func parsePence(raw string) (int64, error) {
 	s := strings.TrimSpace(strings.ReplaceAll(raw, ",", ""))
@@ -428,6 +434,84 @@ func renderMarkdownToTerminal(markdown string) error {
 	return cmd.Run()
 }
 
+func generateMonthlySpendingChartPDF(months []string, monthlySpend map[string]int64, outputPath string) error {
+	if len(months) == 0 {
+		return errors.New("cannot generate spending chart: no monthly data")
+	}
+
+	pdf := gofpdf.New("L", "mm", "A4", "")
+	pdf.SetMargins(10, 10, 10)
+	pdf.AddPage()
+
+	pdf.SetFont("Arial", "B", 16)
+	pdf.CellFormat(0, 10, "Monthly Spending (Outgoing Only)", "", 1, "C", false, 0, "")
+	pdf.SetFont("Arial", "", 10)
+	pdf.CellFormat(0, 6, "Amounts in GBP", "", 1, "C", false, 0, "")
+
+	chartX := 18.0
+	chartY := 28.0
+	chartW := 255.0
+	chartH := 130.0
+
+	maxSpend := 0.0
+	for _, month := range months {
+		v := float64(monthlySpend[month]) / 100.0
+		if v > maxSpend {
+			maxSpend = v
+		}
+	}
+	if maxSpend <= 0 {
+		maxSpend = 1
+	}
+
+	// Axes
+	pdf.SetDrawColor(60, 60, 60)
+	pdf.Line(chartX, chartY, chartX, chartY+chartH)
+	pdf.Line(chartX, chartY+chartH, chartX+chartW, chartY+chartH)
+
+	// Y-axis ticks and labels
+	pdf.SetFont("Arial", "", 8)
+	for i := 0; i <= 5; i++ {
+		y := chartY + chartH - (float64(i)/5.0)*chartH
+		value := (float64(i) / 5.0) * maxSpend
+		pdf.SetDrawColor(220, 220, 220)
+		pdf.Line(chartX, y, chartX+chartW, y)
+		pdf.SetTextColor(80, 80, 80)
+		pdf.Text(chartX-14, y+1.5, fmt.Sprintf("%.0f GBP", value))
+	}
+
+	count := float64(len(months))
+	gap := 2.0
+	barW := (chartW - gap*(count+1)) / count
+	if barW < 3 {
+		barW = 3
+	}
+
+	pdf.SetFillColor(51, 153, 255)
+	pdf.SetTextColor(20, 20, 20)
+	for i, month := range months {
+		value := float64(monthlySpend[month]) / 100.0
+		barH := (value / maxSpend) * chartH
+		x := chartX + gap + float64(i)*(barW+gap)
+		y := chartY + chartH - barH
+
+		pdf.Rect(x, y, barW, barH, "F")
+
+		// Month label
+		pdf.SetFont("Arial", "", 7)
+		pdf.TransformBegin()
+		pdf.TransformRotate(45, x+barW/2, chartY+chartH+8)
+		pdf.Text(x+barW/2-4, chartY+chartH+8, month)
+		pdf.TransformEnd()
+	}
+
+	if err := pdf.OutputFileAndClose(outputPath); err != nil {
+		return fmt.Errorf("failed to save chart pdf: %w", err)
+	}
+
+	return nil
+}
+
 func printRanked(title string, ranked []kvAmount, topN int) {
 	fmt.Printf("\n%s\n", title)
 	if len(ranked) == 0 {
@@ -452,7 +536,7 @@ type kvAmount struct {
 	Amount int64
 }
 
-func summarize(csvPaths []string, topN int, startDate, endDate *time.Time, w io.Writer) error {
+func summarize(csvPaths []string, topN int, startDate, endDate *time.Time, graph bool, w io.Writer) error {
 	txs, missingCounts, duplicatesRemoved, err := loadAndDeduplicateTransactions(csvPaths)
 	if err != nil {
 		return err
@@ -565,6 +649,19 @@ func summarize(csvPaths []string, topN int, startDate, endDate *time.Time, w io.
 		months = append(months, month)
 	}
 	sort.Strings(months)
+
+	generatedChartPath := ""
+	if graph {
+		if err := generateMonthlySpendingChartPDF(months, monthlySpend, spendingChartFilename); err != nil {
+			return err
+		}
+		absChartPath, err := filepath.Abs(spendingChartFilename)
+		if err != nil {
+			return err
+		}
+		generatedChartPath = absChartPath
+	}
+
 	fmt.Fprint(w, "\n## Monthly totals\n\n")
 	monthlyRows := make([][]string, 0, len(months))
 	for _, month := range months {
@@ -654,6 +751,10 @@ func summarize(csvPaths []string, topN int, startDate, endDate *time.Time, w io.
 	}
 	printMarkdownTable(w, []string{"Column", "Blank count"}, missingRows)
 
+	if generatedChartPath != "" {
+		fmt.Fprintf(w, "\nChart saved to: %s\n", generatedChartPath)
+	}
+
 	return nil
 }
 
@@ -663,6 +764,7 @@ func main() {
 	var render bool
 	var startDateRaw string
 	var endDateRaw string
+	var graph bool
 
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(), usageText)
@@ -671,6 +773,7 @@ func main() {
 	flag.IntVar(&top, "top", 10, "How many top categories/counterparties to show")
 	flag.StringVar(&startDateRaw, "startDate", "", "Inclusive start date filter (YYYY/MM/DD)")
 	flag.StringVar(&endDateRaw, "endDate", "", "Inclusive end date filter (YYYY/MM/DD)")
+	flag.BoolVar(&graph, "graph", false, "Generate a month-by-month spending PDF chart")
 	flag.BoolVar(&render, "render", true, "Render markdown for terminal display (set --render=false for raw markdown)")
 	flag.Parse()
 
@@ -701,7 +804,7 @@ func main() {
 	}
 
 	if !render {
-		if err := summarize(csvPaths, top, startDate, endDate, os.Stdout); err != nil {
+		if err := summarize(csvPaths, top, startDate, endDate, graph, os.Stdout); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
@@ -709,7 +812,7 @@ func main() {
 	}
 
 	var markdown strings.Builder
-	if err := summarize(csvPaths, top, startDate, endDate, &markdown); err != nil {
+	if err := summarize(csvPaths, top, startDate, endDate, graph, &markdown); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}

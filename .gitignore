@@ -2,3 +2,6 @@
 
 # Never commit bank statements
 statements/**
+
+# Ignore generated PDF reports
+monthly_spending_chart.pdf
