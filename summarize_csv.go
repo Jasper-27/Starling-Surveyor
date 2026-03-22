@@ -19,7 +19,7 @@ const usageText = `Summarize Starling-style CSV statements as markdown tables.
 
 This tool can:
 - Read a single CSV file, or all CSV files in a folder
-- Auto-read all *.csv files in current directory when --file is omitted
+- Auto-read all *.csv files in the statements folder when --file is omitted
 - De-duplicate transactions across all loaded files
 - Filter transactions by date range
 - Output raw markdown or terminal-rendered markdown
@@ -29,7 +29,7 @@ Usage:
 
 Options:
 	--file <path>       CSV file or folder containing CSV files.
-											Default: current directory (*.csv)
+											Default: statements folder (*.csv)
 	--top <n>           Number of top categories/counterparties to show.
 											Default: 10
 	--startDate <date>  Inclusive start date filter, format YYYY/MM/DD.
@@ -193,7 +193,7 @@ func detectCSVFiles(pathArg string) ([]string, error) {
 		return nil, fmt.Errorf("file is not a csv: %s", abs)
 	}
 
-	return getCSVFilesInDir(".")
+	return getCSVFilesInDir("statements")
 }
 
 func loadTransactionsFromFile(csvPath string) ([]Transaction, map[string]int, error) {
@@ -667,7 +667,7 @@ func main() {
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(), usageText)
 	}
-	flag.StringVar(&filePath, "file", "", "Path to a CSV file or folder. If omitted, all *.csv files in current directory are used")
+	flag.StringVar(&filePath, "file", "", "Path to a CSV file or folder. If omitted, all *.csv files in the statements folder are used")
 	flag.IntVar(&top, "top", 10, "How many top categories/counterparties to show")
 	flag.StringVar(&startDateRaw, "startDate", "", "Inclusive start date filter (YYYY/MM/DD)")
 	flag.StringVar(&endDateRaw, "endDate", "", "Inclusive end date filter (YYYY/MM/DD)")

@@ -1,2 +1,4 @@
 *.csv
-statements/
+
+# Never commit bank statements
+statements/**
